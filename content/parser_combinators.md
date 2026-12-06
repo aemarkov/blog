@@ -54,12 +54,20 @@ Parser combinators — это ФП-style подход к написанию па
 Нам нужно возвращать распаршенное значение и остаток от строки. Чтобы все было эффективно, будем избегать копирований, и вернем ссылку на подстроку в исходной строке. И поскольку ошибка — это норма, то завернем результат в `Optional<T>`. В идеале, стоил бы использовать `Result<T, E>`, чтобы парсер мог сообщить конкретную ошибку, но для упрощения и так сойдёт.
 ```rs
 /// Result of the parsing
-/// `value`    - parsed value
-/// `residual` - rest of the string not parsed
+/// `a`        - lifetime of residual, similar as input string lifetime
+/// `T`        - type of parsed value
 #[derive(Debug, Clone, Copy)]
 pub struct Parsed<'a, T> {
+    /// `value`    - parsed value
     pub value: T,
+    /// `residual` - rest of the string not parsed
     pub residual: &'a str,
+}
+
+impl<'a, T> Parsed<'a, T> {
+    pub fn new(value: T, residual: &'a str) -> Self {
+        Parsed { value, residual }
+    }
 }
 
 /// Result of the parsing
@@ -68,10 +76,14 @@ pub struct Parsed<'a, T> {
 pub type ParserResult<'a, T> = Option<Parsed<'a, T>>;
 ```
 
+**Наивное решение**
+
 Наивно попробуем написать парсер:
 ```rs
 fn tag<'a, 'b>(tag: &'b str, s: &'a str) -> ParserResult<&'a str> + 'b { ... }
 ```
+
+**Хороший вариант**
 
 Проблема наивного решения в том, что оно *не комбинируется*: парсер должен получать остаток строки для разбора, а в данном случае он ожидает строку как аргумент.
 ```rs
@@ -81,7 +93,7 @@ let result = and(tag("abc", my_str), tag("def", my_str));
 
 Очевидно, что всё должно быть функциями высшего порядка, которые возвращают функцию-парсер со схожей сигнатурой, чтобы всё со всем можно было комбинировать:
 ```rs
-pub fn tag<'a, 'b>(tag: &'b str) -> impl FnOnce(&'a str) -> ParserResult<&'a str> + 'b {...}
+pub fn tag<'a, 'b>(tag: &'b str) -> impl FnMut(&'a str) -> ParserResult<&'a str> + 'b {...}
 ```
 
 > Душнила mode: по-сути, мы выполнили *каррирование*, превратив функцию двух аргументов в последовательность функций одного аргумента. Чувствуете уже дух ФП?
@@ -91,20 +103,45 @@ pub fn tag<'a, 'b>(tag: &'b str) -> impl FnOnce(&'a str) -> ParserResult<&'a str
 let result = and(tag("abc"), tag("def"))("abcdef");
 ```
 
-**TODO: FnOnce лажа. Надо написать почему, переделать код, переделать тут примеры.**
+Здесь стоит использовать `FnMut`, а не `FnOnce`, чтобы можно было переиспользовать парсеры или реализовать комбинаторы, которые вызывают один парсер несколько раз, например, как квантификаторы в регулярках.
+
+**Отличный вариант**
+
+Возвращать функцию просто, понятно, удобно, но есть пара моментов, которые можно улучшить:
+- Stateful parser: если мы захотим, чтобы наш парсер сохранял состояние между вызовами, с функцией это будет сделать неудобно. Да, c `FnMut` мы можем хранить стейт в захваченных переменных, но для чего-то сложного это может быть неудобно. 
+- Добавить немножко сахара: вместо мозговыносящей композиции функций вида `map(and(tag(...), or(tag(...), tag(...))))` писать что-то немного более читаемое с помощью method chain: `tag(...).and(tag(...).or(tag(...))).map()`. Всё ещё выглядит, словно дед-лиспер скобок насыпал, но теперь, хотя бы читается слева направо.
+ 
+> Зачем вообще могут понадобится stateful parser? Например, чтобы хранить позицию во входной последовательности для указания на ошибки (я на это забил), или для мемоизации для парсинга лево-рекурсивных грамматик. Страшно? Мне тоже, мы разберём это позже.
+
+Здесь, очевидно, нам нужно сделать трейт:
+```rust
+pub trait Parser<'a, T>: Sized {
+    fn parse(&mut self, s: &'a str) -> ParserResult<'a, T>;
+}
+```
+
+А чтобы нам не приходилось писать по структуре и `impl Parser for Foo` для каждого парсера, реализуем этот трейт для функций. Таким образом, все функции из предыдущего варианта будут валидными реализациями трейта `Parser`. Большинство парсеров будут чистыми функциями, поэтому этот подход даст нам и компактность, и гибкость, где она будет нужна.
+
+```rust
+impl<'a, T, F> Parser<'a, T> for F
+where
+    F: FnMut(&'a str) -> ParserResult<'a, T>,
+{
+    fn parse(&mut self, s: &'a str) -> ParserResult<'a, T> {
+        self(s)
+    }
+}
+```
 
 ### Примеры парсеров
 
 Реализуем самый простой парсер `tag(prefix)`:
 ```rs
-pub fn tag<'a, 'b>(tag: &'b str) -> impl FnOnce(&'a str) -> ParserResult<&'a str> + 'b {
+pub fn tag<'a, 'b>(tag: &'b str) -> impl Parser<'a, &'a str> + 'b {
     move |s: &'a str| {
         if s.starts_with(tag) {
             let (value, residual) = s.split_at(tag.len());
-            Some(Parsed {
-                value: value,
-                residual: residual,
-            })
+            Some(Parsed::new(value, residual))
         } else {
             None
         }
@@ -127,8 +164,8 @@ println!("{:?}", &s[1..]);
 Поэтому, чтобы корректно порезать UTF-8 строку, мы должны проитерироваться по `n` кодовым точкам, определить нужное смещение в байтах и разрезать. Таким образом, такая  простейшая, казалось бы, операция, как взятие нескольких первых символов строки, работает за `O(N)`.
 
 ```rs
-pub fn take<'a>(n: usize) -> impl FnOnce(&'a str) -> ParserResult<&'a str> {
-    move |s: &str| {
+pub fn take<'a>(n: usize) -> impl Parser<'a, &'a str> {
+    move |s: &'a str| {
         let byte_offset = s
             .char_indices()
             .map(|(i, _)| i)
@@ -137,10 +174,7 @@ pub fn take<'a>(n: usize) -> impl FnOnce(&'a str) -> ParserResult<&'a str> {
             .chain(std::iter::once(s.len()))
             .nth(n)?;
         let (value, residual) = s.split_at(byte_offset);
-        Some(Parsed {
-            value: value,
-            residual: residual,
-        })
+        Some(Parsed::new(value, residual))
     }
 }
 ```
@@ -154,26 +188,31 @@ pub fn take<'a>(n: usize) -> impl FnOnce(&'a str) -> ParserResult<&'a str> {
 Если ваша вечеринка не похожа на эту, даже не пытайтесь меня приглашать
 {% </figure> %}
 
-Теперь напишем пример *комбинатора*, который объединяет несколько парсеров в новый составной парсер. Простейшим вариантом будет `and`, который применяет один парсер за другим, последовательно. Было бы здорово, если бы мы могли сделать универсальную версию для любого количества аргументов, но аналог variadic templates в Rust не завезли.
+Теперь напишем пример *комбинатора*, который объединяет несколько парсеров в новый составной парсер. Простейшим вариантом будет `and`, который применяет один парсер за другим, последовательно.
+
+Поскольку мы хотим method chain, реализуем эти комбинаторы прямо в трейте `Parser`:
 
 ```rs
-pub fn and2<'a, P1, P2, R1, R2>(
-    p1: P1,
-    p2: P2,
-) -> impl FnOnce(&'a str) -> ParserResult<'a, (R1, R2)>
-where
-    P1: FnOnce(&'a str) -> ParserResult<'a, R1>,
-    P2: FnOnce(&'a str) -> ParserResult<'a, R2>,
-{
-    |s: &'a str| {
-        let res1 = p1(s)?;
-        let res2 = p2(res1.residual)?;
-        Some(Parsed {
-            value: (res1.value, res2.value),
-            residual: res2.residual,
-        })
+pub trait Parser<'a, T>: Sized {
+    ... 
+    
+    /// EXPR -> EXPR1 EXPR2
+    fn and<T2, P2>(mut self, mut p2: P2) -> impl Parser<'a, (T, T2)>
+    where
+        P2: Parser<'a, T2>,
+    {
+        move |s: &'a str| {
+            let res1 = self.parse(s)?;
+            let res2 = p2.parse(res1.residual)?;
+            Some(Parsed::new((res1.value, res2.value), res2.residual))
+        }
     }
 }
+```
+
+Пример использования:
+```rs
+let res = tag("abc").and(tag("def")).parse("abcdef");
 ```
 
 **TODO: написать еще какие-то полезные штуки**
