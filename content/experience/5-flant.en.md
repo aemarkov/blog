@@ -6,9 +6,9 @@ details = "Flant"
 team = "Deckhouse storage"
 org_icon = "flant.jpg"
 from = "May 2025"
-to = "Present"
+to = "Nov 2025"
 tags = ["Go", "Kubernetes", "DRBD", "Storage", "Fuzz Testing", "Kernel Debugging"]
-duration = ""
+duration = "7 month"
 +++
 
 - Contributed to Deckhouse — a Kubernetes platform by Flant; working on storage components including integration with DRBD
