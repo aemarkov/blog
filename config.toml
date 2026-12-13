@@ -45,13 +45,19 @@ label = "Telegram"
 handle = "@markovalex95"
 href = "https://t.me/markovalex95"
 icon = "/icons/telegram.svg"
-footer = true
 
 [[extra.contacts]]
 label = "Почта"
 handle = "markovalex95@gmail.com"
 href = "mailto:markovalex95@gmail.com"
 icon = "/icons/mail.svg"
+
+[[extra.contacts]]
+label = "Telegram канал"
+handle = "Канал: @sigsegv_notes"
+href = "https://t.me/sigsegv_notes"
+icon = "/icons/telegram.svg"
+footer = true
 
 [slugify]
 taxonomies = "off"
