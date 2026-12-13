@@ -3,17 +3,22 @@
 {% block title %}{{ term.name }} — {{ config.title }}{% endblock title %}
 
 {% block content %}
+{# Pages from content/unlisted/ are reachable only by direct link. #}
+{% set_global listed = 0 %}
+{% for post in term.pages %}{% if "unlisted" not in post.components %}{% set_global listed = listed + 1 %}{% endif %}{% endfor %}
 <div class="two-col">
     <div>
         <header class="page-head">
             <h1 class="page-head__title">{{ term.name }}</h1>
-            <p class="page-head__lead">Статей по теме: {{ term.pages | length }}</p>
+            <p class="page-head__lead">Статей по теме: {{ listed }}</p>
         </header>
 
-        {% if term.pages | length > 0 %}
+        {% if listed > 0 %}
         <ol class="feed">
             {% for post in term.pages %}
+            {% if "unlisted" not in post.components %}
             {{<article_item post={post}/>}}
+            {% endif %}
             {% endfor %}
         </ol>
         {% else %}

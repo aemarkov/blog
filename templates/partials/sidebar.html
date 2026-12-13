@@ -1,11 +1,24 @@
 <aside class="sidebar">
+    {# Pages from content/unlisted/ are not counted. Terms go by count, most used first. #}
     {% set tags = get_taxonomy(kind="tags") %}
-    {% if tags.items | length > 0 %}
+    {% set_global top = 0 %}
+    {% for term in tags.items %}
+        {% set_global c = 0 %}
+        {% for p in term.pages %}{% if "unlisted" not in p.components %}{% set_global c = c + 1 %}{% endif %}{% endfor %}
+        {% if c > top %}{% set_global top = c %}{% endif %}
+    {% endfor %}
+    {% if top > 0 %}
     <section class="sidebar__section">
         <h2 class="col-head">Темы</h2>
         <ul class="sidebar__list">
-            {% for term in tags.items | sort(attribute="page_count") | reverse %}
-            <li><a href="{{ term.permalink | safe }}"><span>{{ term.name }}</span><span class="meta">{{ term.page_count }}</span></a></li>
+            {% for n in range(start=1, end=top + 1) | reverse %}
+            {% for term in tags.items | reverse %}
+                {% set_global c = 0 %}
+                {% for p in term.pages %}{% if "unlisted" not in p.components %}{% set_global c = c + 1 %}{% endif %}{% endfor %}
+                {% if c == n %}
+            <li><a href="{{ term.permalink | safe }}"><span>{{ term.name }}</span><span class="meta">{{ c }}</span></a></li>
+                {% endif %}
+            {% endfor %}
             {% endfor %}
         </ul>
     </section>

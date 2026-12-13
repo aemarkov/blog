@@ -6,10 +6,19 @@
 <header class="page-head">
     <h1 class="page-head__title">Все темы</h1>
 </header>
-{% if terms | length > 0 %}
+{# Pages from content/unlisted/ are not counted; terms used only by them are hidden. #}
+{% set_global any = false %}
+{% for term in terms %}
+    {% for p in term.pages %}{% if "unlisted" not in p.components %}{% set_global any = true %}{% endif %}{% endfor %}
+{% endfor %}
+{% if any %}
 <ul class="tag-list">
     {% for term in terms %}
-    <li><a class="tag" href="{{ term.permalink | safe }}">{{ term.name }}<span class="tag__count">{{ term.page_count }}</span></a></li>
+    {% set_global c = 0 %}
+    {% for p in term.pages %}{% if "unlisted" not in p.components %}{% set_global c = c + 1 %}{% endif %}{% endfor %}
+    {% if c > 0 %}
+    <li><a class="tag" href="{{ term.permalink | safe }}">{{ term.name }}<span class="tag__count">{{ c }}</span></a></li>
+    {% endif %}
     {% endfor %}
 </ul>
 {% else %}

@@ -17,10 +17,12 @@
 
 {# ---------- feed ---------- #}
 
-{# Article number by date order of the root section: oldest = 001, zero-padded to three digits. #}
+{# Article number by date order of the root section: oldest = 001, zero-padded to three digits.
+   Pages from content/unlisted/ get the next free number. #}
 {% component field_mark(permalink) %}
-    {% set_global n = 0 %}
     {% set root = get_section(path="_index.md") %}
+    {% set_global n = 0 %}
+    {% if "/unlisted/" in permalink %}{% set_global n = root.pages | length + 1 %}{% endif %}
     {% for p in root.pages %}
         {% if p.permalink == permalink %}{% set_global n = loop.length - loop.index0 %}{% endif %}
     {% endfor %}
